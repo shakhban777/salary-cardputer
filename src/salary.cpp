@@ -1,7 +1,7 @@
 #include "salary.h"
 #include <cmath>
 
-namespace kopeika {
+namespace salary {
 
 double History::at(int month) const {
     int i = month - last + count - 1;

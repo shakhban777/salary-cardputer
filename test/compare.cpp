@@ -3,7 +3,7 @@
 #include <iomanip>
 #include <iostream>
 
-using namespace kopeika;
+using namespace salary;
 
 int main() {
     assert(payDay(monthKey(2026, 2), 29) == 27);

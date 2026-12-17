@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-(cd dist && shasum -a 256 -c Kopeika.sha256)
+(cd dist && shasum -a 256 -c Salary.sha256)
 if [ ! -x .venv/bin/python ]; then
     python3 -m venv .venv
 fi

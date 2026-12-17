@@ -8,7 +8,7 @@ import time
 import serial
 from serial.tools import list_ports
 
-APP = Path(__file__).parent / "dist" / "Kopeika.bin"
+APP = Path(__file__).parent / "dist" / "Salary.bin"
 ALIGNMENT = 65536
 CHUNK = 2048
 
@@ -18,7 +18,7 @@ def read_app():
     if (data[:1] != b"\xe9" or data[12:14] != b"\x09\x00" or
             data[32:36] != b"2T\xcd\xab" or data[23] != 1 or
             hashlib.sha256(data[:-32]).digest() != data[-32:]):
-        raise ValueError("Нужен файл приложения Kopeika.bin для ESP32-S3.")
+        raise ValueError("Нужен файл приложения Salary.bin для ESP32-S3.")
     return data
 
 
@@ -66,7 +66,7 @@ def install(port, data):
     size = len(data)
     check_launcher(port, size)
     # The firmware command allocates a new slot. Never use overwrite.
-    port.write(f"flash firmware Kopeika {size}\n".encode())
+    port.write(f"flash firmware Salary {size}\n".encode())
     expect(port, f"READY {size}", 15)
     for start in range(0, size, CHUNK):
         chunk = data[start:start + CHUNK]
@@ -85,19 +85,19 @@ def main():
     args = parser.parse_args()
     data = read_app()
     ports = [p.device for p in list_ports.comports() if (p.vid, p.pid) == (0x303A, 0x1001)]
-    print(f"Kopeika.bin — {len(data)} байт. Нужно {align(len(data)) // 1024} КиБ подряд.")
+    print(f"Salary.bin — {len(data)} байт. Нужно {align(len(data)) // 1024} КиБ подряд.")
     if args.check:
         print("Порты ESP32-S3", ports)
         return
     if len(ports) != 1:
         raise ValueError("Подключи один Cardputer ADV и открой главное меню Launcher.")
     print(f"Открой главное меню Launcher 3.1.0 на Cardputer ADV ({ports[0]}).")
-    if input("Установить Kopeika в новый слот и перезапустить? YES для установки > ") != "YES":
+    if input("Установить Salary в новый слот и перезапустить? YES для установки > ") != "YES":
         return
     with serial.Serial(ports[0], 115200, timeout=0.5, write_timeout=5) as port:
         port.reset_input_buffer()
         install(port, data)
-    print("\nLauncher подтвердил установку Kopeika и перезагрузку.")
+    print("\nLauncher подтвердил установку Salary и перезагрузку.")
 
 
 if __name__ == "__main__":

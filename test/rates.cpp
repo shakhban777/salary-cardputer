@@ -4,7 +4,7 @@
 #include <fstream>
 #include <string>
 
-using namespace kopeika;
+using namespace salary;
 
 int main() {
     std::ifstream fixture("rates-2026-12-17.json");

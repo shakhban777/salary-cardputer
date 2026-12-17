@@ -1,0 +1,22 @@
+Salary for M5Stack Cardputer ADV
+
+Enter your monthly salary in USD to estimate take-home pay in rubles, split into an advance and a final payment. Preview next month’s pay and compare 12 months of USD/RUB rates, gross pay, take-home pay and Russian income tax. The interface is in Russian.
+
+Installation
+Burn and Share Burn replace Launcher and overwrite settings. To keep Launcher 3.1.0, install Salary in a free slot through Launcher WebUI or its OTA menu if listed. No microSD card is required.
+
+Controls
+S — Enter your salary in whole US dollars
+B — Set a bonus percentage or clear the field for automatic calculation
+1 / 2 — View the latest pay period or next month’s forecast
+3 — Open charts. Press G to change the chart and A or D to select a month
+4 — Open settings
+W — Set up 2.4 GHz Wi-Fi
+R — Refresh exchange rates
+X — Forget the Wi-Fi network in Salary
+
+Offline use
+The bundled rates cover January 2025 through December 2026. The December average is provisional as of December 17, 2026. Connect to Wi-Fi to refresh rates. Offline estimates use the latest available data. Check the month shown on screen. Payment dates account for weekends only. All amounts are estimates.
+
+Privacy
+Salary connects to dollar.getfrontio.ru over HTTPS for exchange rates. Your pay and bonus stay on the device. Salary encrypts saved pay settings and Wi-Fi credentials with AES-256-GCM. The key stays on the device for automatic reconnection. Anyone who can open the app can see your pay. Full access to flash memory can expose both the key and your data. Older versions may have left unencrypted records in flash. Use a guest network on shared devices.

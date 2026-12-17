@@ -2,6 +2,6 @@
 
 #include "salary.h"
 
-namespace kopeika {
+namespace salary {
 bool parseRates(const char* json, int last, History& out);
 }

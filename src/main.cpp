@@ -1,12 +1,15 @@
 #include <M5Cardputer.h>
 #include <Preferences.h>
+#include <bootloader_random.h>
+#include <esp_system.h>
 #include "rates.h"
+#include "settings.h"
 #include "sync.h"
 
 extern const char initialRates[] asm("_binary_rates_2026_12_17_json_start");
 
 namespace {
-using namespace kopeika;
+using namespace salary;
 
 constexpr int snapshotDate = 20261217;
 
@@ -19,8 +22,12 @@ struct Terms {
 };
 
 Preferences prefs;
+ProtectedSettings settings;
+bool settingsError = false;
 Terms terms;
-Network network;
+String savedSsid;
+char password[64] = {};
+size_t passwordLength = 0;
 SyncResult data;
 Page page = Current;
 Editor editor = Closed;
@@ -98,7 +105,7 @@ void drawPay() {
     auto forecasted = forecast(history, terms.usd, manual());
     Pay pay = page == Current ? forecasted.current : forecasted.next;
     String note = page == Next ? String("Прогноз") : ratesDate();
-    bar(0, period(month), busy ? "Обновляем..." : note);
+    bar(0, period(month), settingsError ? "Сбой настроек" : busy ? "Обновляем..." : note);
     int amountLeft = headline(amount(pay.net));
     label(6, 26, amountLeft < 104 ? "На руки, р." : "На руки, руб.", mint);
     row(47, "Остаток " + payDate(month, 14), amount(pay.balance));
@@ -136,15 +143,15 @@ void drawGraph() {
 }
 
 void drawSettings() {
-    bar(0, "Настройки", ratesDate() + "." + two(data.date / 10000 % 100));
+    bar(0, "Salary | Меню", ratesDate() + "." + two(data.date / 10000 % 100));
     row(21, "[S] Оклад", String(terms.usd) + " USD");
     row(37, "[B] Бонус", manual() < 0 ? "Авто" : amount(manual()) + "%");
-    String ssid(network.ssid);
-    row(53, "[W] Wi-Fi", ssid.isEmpty() ? "Настроить" : ssid.substring(0, 20));
+    row(53, "[W] Wi-Fi", savedSsid.isEmpty() ? "Настроить" : savedSsid.substring(0, 20));
     row(69, "[R] Обновить курсы", busy ? "Загрузка..." : status, gold);
     label(6, 85, "[X] Забыть сеть", muted);
     label(6, 101, "[Z] Сбросить оклад и бонус", muted);
-    bar(117, "[1/2] Выплаты [3] График", "[Tab] >");
+    if (settingsError) bar(117, "Ошибка чтения настроек");
+    else bar(117, "[1/2] Выплаты [3] График", "[Tab] >");
 }
 
 void drawEditor() {
@@ -156,7 +163,7 @@ void drawEditor() {
     } else {
         String text = input;
         if (editor == Password) {
-            for (unsigned i = 0; i < text.length(); ++i) text.setCharAt(i, '*');
+            for (size_t i = 0; i < passwordLength; ++i) text += '*';
         }
         if (text.length() > 29) text = text.substring(text.length() - 29);
         canvas.fillRoundRect(5, 32, 230, 25, 4, panel);
@@ -180,20 +187,39 @@ void draw() {
 }
 
 void edit(Editor field) {
+    mbedtls_platform_zeroize(password, sizeof(password));
+    passwordLength = 0;
     editor = field;
     replaceNumber = field == Salary || field == Bonus;
     error = "";
     input = "";
-    if (field == Ssid) input = network.ssid;
+    if (field == Ssid) input = savedSsid;
     if (field == Salary) input = String(terms.usd);
     if (field == Bonus && manual() >= 0) input = String(manual(), 2);
 }
 
-void refresh() {
+bool validNetwork(const Network& network) {
+    return !network.ssid[32] && !network.password[63];
+}
+
+bool validTerms(const Terms& t) {
+    return t.usd >= 1 && t.usd <= 999999 && t.manual >= -1 && t.manual <= 9999;
+}
+
+void refresh(bool startup = false) {
     if (busy) return;
-    if (!network.ssid[0]) return edit(Ssid);
-    busy = startSync(network);
-    if (!busy) status = "Нет памяти";
+    Network network;
+    if (!settings.load(prefs, "wifi_v1", "wifi", network, validNetwork)) {
+        settingsError = true;
+        status = "Сбой Wi-Fi";
+    } else {
+        savedSsid = network.ssid;
+        if (!savedSsid.isEmpty()) {
+            busy = startSync(network);
+            if (!busy) status = "Нет памяти";
+        } else if (!startup) edit(Ssid);
+    }
+    mbedtls_platform_zeroize(&network, sizeof(network));
 }
 
 void finishSync(const SyncResult& result) {
@@ -221,17 +247,22 @@ void save() {
     if (editor == Password || editor == Forget) {
         Network next;
         if (editor == Password) {
-            if (input.length() > 0 && input.length() < 8) { error = "Минимум 8 знаков"; return; }
+            if (passwordLength > 0 && passwordLength < 8) { error = "Минимум 8 знаков"; return; }
             pendingSsid.toCharArray(next.ssid, sizeof(next.ssid));
-            input.toCharArray(next.password, sizeof(next.password));
+            memcpy(next.password, password, passwordLength);
         }
-        if (prefs.putBytes("wifi", &next, sizeof(next)) != sizeof(next)) {
+        bool saved = settings.save(prefs, "wifi_v1", next);
+        mbedtls_platform_zeroize(&next, sizeof(next));
+        if (!saved) {
             error = "Ошибка сохранения"; return;
         }
-        network = next;
+        bool connecting = editor == Password;
         edit(Closed);
-        if (network.ssid[0]) refresh();
-        else status = "Без сети";
+        if (connecting) refresh();
+        else {
+            savedSsid = "";
+            status = "Без сети";
+        }
         return;
     }
     Terms next = terms;
@@ -246,7 +277,7 @@ void save() {
         next.manual = input.isEmpty() ? -1 : input.toDouble();
         next.month = data.history.last;
     } else next = Terms{};
-    if (prefs.putBytes("terms", &next, sizeof(next)) != sizeof(next)) {
+    if (!settings.save(prefs, "terms_v1", next)) {
         error = "Ошибка сохранения"; return;
     }
     terms = next;
@@ -260,9 +291,13 @@ void handleKey(char key) {
         else if (key == '\r') save();
         else if (key == '\b') {
             replaceNumber = false;
-            if (input.length()) input.remove(input.length() - 1);
-        } else if (editor == Ssid || editor == Password) {
-            if (input.length() < (editor == Ssid ? 32u : 63u)) input += key;
+            if (editor == Password && passwordLength) password[--passwordLength] = 0;
+            else if (input.length()) input.remove(input.length() - 1);
+        } else if (editor == Password) {
+            if (passwordLength < sizeof(password) - 1) password[passwordLength++] = key;
+            else error = "Достигнут предел длины";
+        } else if (editor == Ssid) {
+            if (input.length() < 32u) input += key;
             else error = "Достигнут предел длины";
         } else if (editor == Salary || editor == Bonus) {
             if (key == ',') key = '.';
@@ -326,6 +361,16 @@ void keyboard() {
 }
 
 void setup() {
+    // Keep the original NVS identifier so upgrades can read saved settings.
+    Preferences keys;
+    bool opened = prefs.begin("kopeika") && keys.begin("salary_keys");
+    // Seed the DRBG with hardware entropy before peripherals start using the ADC.
+    bootloader_random_enable();
+    bool ready = opened && settings.begin(keys, !prefs.isKey("wifi_v1") && !prefs.isKey("terms_v1"),
+        [](void*, unsigned char* buf, size_t len) -> int { esp_fill_random(buf, len); return 0; });
+    bootloader_random_disable();
+    keys.end();
+    settingsError = !ready || !settings.load(prefs, "terms_v1", "terms", terms, validTerms);
     auto cfg = M5.config();
     M5Cardputer.begin(cfg, true);
     auto& lcd = M5Cardputer.Display;
@@ -337,13 +382,6 @@ void setup() {
         canvas.setColorDepth(8);
         canvas.createSprite(240, 135);
     }
-    prefs.begin("kopeika");
-    if (prefs.getBytes("terms", &terms, sizeof(terms)) != sizeof(terms) ||
-        terms.usd < 1 || terms.usd > 999999 || !(terms.manual >= -1 && terms.manual <= 9999)) {
-        terms = {};
-    }
-    if (prefs.getBytes("wifi", &network, sizeof(network)) != sizeof(network) ||
-        network.ssid[32] || network.password[63]) network = {};
     if (prefs.getBytes("rates", &data, sizeof(data)) == sizeof(data) && data.history.valid()) {
         status = "Сохранённые";
     } else {
@@ -351,7 +389,7 @@ void setup() {
         parseRates(initialRates, monthKey(2026, 12), data.history);
         status = "Встроенные";
     }
-    if (network.ssid[0]) refresh();
+    if (ready) refresh(true);
     draw();
 }
 

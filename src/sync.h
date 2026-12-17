@@ -8,7 +8,7 @@ struct Network {
 };
 
 struct SyncResult {
-    kopeika::History history;
+    salary::History history;
     int date = 0; // YYYYMMDD in UTC+3
     int status = 0;
 };

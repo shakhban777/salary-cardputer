@@ -1,6 +1,6 @@
 #pragma once
 
-namespace kopeika {
+namespace salary {
 
 // January = year * 12. Consecutive months remain consecutive across New Year.
 constexpr int monthKey(int year, int month) { return year * 12 + month - 1; }

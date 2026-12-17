@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <mbedtls/platform_util.h>
 
 namespace {
 extern const char root[] asm("_binary_isrg_root_x1_pem_start");
@@ -12,7 +13,7 @@ Network credentials;
 
 int fetch(SyncResult& result) {
     WiFi.persistent(false);
-    WiFi.mode(WIFI_STA);
+    if (!WiFi.mode(WIFI_STA)) return NoWifi;
     WiFi.setAutoReconnect(false);
     WiFi.begin(credentials.ssid, credentials.password);
     for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; ++i) delay(200);
@@ -39,7 +40,7 @@ int fetch(SyncResult& result) {
     String body = http.getString();
     int year = 1900 + now.tm_year, month = now.tm_mon + 1;
     if (body.length() != size ||
-        !kopeika::parseRates(body.c_str(), kopeika::monthKey(year, month), result.history)) {
+        !salary::parseRates(body.c_str(), salary::monthKey(year, month), result.history)) {
         return BadData;
     }
     result.date = year * 10000 + month * 100 + now.tm_mday;
@@ -50,7 +51,7 @@ void worker(void*) {
     SyncResult result;
     result.status = fetch(result);
     WiFi.disconnect(true);
-    credentials = {};
+    mbedtls_platform_zeroize(&credentials, sizeof(credentials));
     xQueueSend(results, &result, portMAX_DELAY);
     vTaskDelete(nullptr);
 }
@@ -60,7 +61,9 @@ bool startSync(const Network& network) {
     if (!results) results = xQueueCreate(1, sizeof(SyncResult));
     if (!results) return false;
     credentials = network;
-    return xTaskCreate(worker, "rates", 12288, nullptr, 1, nullptr) == pdPASS;
+    if (xTaskCreate(worker, "rates", 12288, nullptr, 1, nullptr) == pdPASS) return true;
+    mbedtls_platform_zeroize(&credentials, sizeof(credentials));
+    return false;
 }
 
 bool pollSync(SyncResult& result) {

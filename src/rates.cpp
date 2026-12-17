@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace kopeika {
+namespace salary {
 bool parseRates(const char* json, int last, History& out) {
     JsonDocument document;
     if (deserializeJson(document, json) || !document.is<JsonArray>() || document.size() != count) {

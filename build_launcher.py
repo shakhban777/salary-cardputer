@@ -26,7 +26,7 @@ def package_app(source, target, env):
 
 
 package = env.Command(
-    ["$PROJECT_DIR/dist/Kopeika.bin", "$PROJECT_DIR/dist/Kopeika.sha256"],
+    ["$PROJECT_DIR/dist/Salary.bin", "$PROJECT_DIR/dist/Salary.sha256"],
     "$BUILD_DIR/${PROGNAME}.bin",
     package_app,
 )

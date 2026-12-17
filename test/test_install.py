@@ -27,7 +27,7 @@ class Launcher:
     def write(self, buf):
         if self.size is None:
             self.commands.append(buf)
-            if buf.startswith(b"flash firmware Kopeika "):
+            if buf.startswith(b"flash firmware Salary "):
                 self.size = int(buf.split()[-1])
                 self.replies.append(f"READY {self.size}")
         else:
@@ -48,7 +48,7 @@ class InstallerTest(unittest.TestCase):
         usb.install(port, app)
         self.assertEqual(port.commands, [
             b"version\n", b"whoami\n", b"partitions\n",
-            f"flash firmware Kopeika {len(app)}\n".encode(),
+            f"flash firmware Salary {len(app)}\n".encode(),
         ])
         self.assertEqual(port.payload, app)
         self.assertFalse(port.replies)
