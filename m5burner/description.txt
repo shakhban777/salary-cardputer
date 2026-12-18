@@ -11,8 +11,8 @@ B — Set a bonus percentage or clear the field for automatic calculation
 1 / 2 — View the latest pay period or next month’s forecast
 3 — Open charts. Press G to change the chart and A or D to select a month
 4 — Open settings
-W — Set up 2.4 GHz Wi-Fi
-R — Refresh exchange rates
+W — Scan for 2.4 GHz Wi-Fi networks. Select with A or D and press Enter. In the list, R rescans, M allows manual entry and Tab cancels.
+R — Refresh exchange rates without leaving the current screen. Watch the progress indicator and check the result in settings.
 X — Forget the Wi-Fi network in Salary
 
 Offline use

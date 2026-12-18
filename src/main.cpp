@@ -5,6 +5,7 @@
 #include "rates.h"
 #include "settings.h"
 #include "sync.h"
+#include "scan.h"
 
 extern const char initialRates[] asm("_binary_rates_2026_12_17_json_start");
 
@@ -14,7 +15,10 @@ using namespace salary;
 constexpr int snapshotDate = 20261217;
 
 enum Page { Current, Next, Graph, Settings };
-enum Editor { Closed, Salary, Bonus, Ssid, Password, Reset, Forget };
+enum Editor { Closed, Salary, Bonus, Ssid, Password, Reset, Forget, Networks };
+WifiList networks;
+bool scanning = false;
+int selected = 0;
 struct Terms {
     int usd = 100;
     int month = 0;
@@ -35,6 +39,8 @@ Series series = Rate;
 int point = 11;
 bool busy = false, replaceNumber = false;
 String input, pendingSsid, error, status;
+bool showingResult = false;
+uint32_t syncTick = 0, resultSince = 0;
 uint32_t lastInput = 0;
 bool dimmed = false;
 
@@ -99,13 +105,21 @@ String payDate(int month, int target) {
     return two(payDay(month, target)) + "." + two(month % 12 + 1);
 }
 
+String syncLabel(const String& fallback) {
+    if (busy) {
+        static const char* frames[] = {"Загрузка.", "Загрузка..", "Загрузка..."};
+        return frames[(syncTick / 350) % 3];
+    }
+    return showingResult ? status : fallback;
+}
+
 void drawPay() {
     const History& history = data.history;
     int month = history.last + (page == Next);
     auto forecasted = forecast(history, terms.usd, manual());
     Pay pay = page == Current ? forecasted.current : forecasted.next;
     String note = page == Next ? String("Прогноз") : ratesDate();
-    bar(0, period(month), settingsError ? "Сбой настроек" : busy ? "Обновляем..." : note);
+    bar(0, period(month), settingsError ? "Сбой настроек" : syncLabel(note));
     int amountLeft = headline(amount(pay.net));
     label(6, 26, amountLeft < 104 ? "На руки, р." : "На руки, руб.", mint);
     row(47, "Остаток " + payDate(month, 14), amount(pay.balance));
@@ -126,7 +140,7 @@ void drawGraph() {
         if (v < low) low = v;
         if (v > high) high = v;
     }
-    bar(0, names[series], period(data.history.last - 11 + point));
+    bar(0, names[series], syncLabel(period(data.history.last - 11 + point)));
     label(6, 26, series == Rate ? "руб. за 1 $" : "руб.", muted);
     headline(amount(values[point]));
     int prior = 0;
@@ -147,14 +161,44 @@ void drawSettings() {
     row(21, "[S] Оклад", String(terms.usd) + " USD");
     row(37, "[B] Бонус", manual() < 0 ? "Авто" : amount(manual()) + "%");
     row(53, "[W] Wi-Fi", savedSsid.isEmpty() ? "Настроить" : savedSsid.substring(0, 20));
-    row(69, "[R] Обновить курсы", busy ? "Загрузка..." : status, gold);
+    row(69, "[R] Обновить курсы", syncLabel(status), gold);
     label(6, 85, "[X] Забыть сеть", muted);
     label(6, 101, "[Z] Сбросить оклад и бонус", muted);
     if (settingsError) bar(117, "Ошибка чтения настроек");
     else bar(117, "[1/2] Выплаты [3] График", "[Tab] >");
 }
 
+void openNetworks() {
+    editor = Networks;
+    if (scanning) return;
+    selected = networks.count = 0;
+    scanning = beginScan();
+    networks.failed = !scanning;
+}
+
+void drawNetworks() {
+    if (scanning) {
+        bar(0, "Wi-Fi", "2,4 ГГц");
+        label(6, 52, "Ищем сети...", gold);
+        bar(117, "[Tab] Отмена");
+        return;
+    }
+    bar(0, "Wi-Fi", networks.count ? String(selected + 1) + "/" + String(networks.count) : "");
+    if (!networks.count) {
+        label(6, 44, networks.failed ? "Ошибка поиска" : "Сети не найдены", gold);
+    }
+    int first = selected / 4 * 4;
+    for (int i = first; i < first + 4 && i < networks.count; ++i) {
+        int y = 21 + (i - first) * 18;
+        if (i == selected) canvas.fillRoundRect(4, y, 232, 18, 3, panel);
+        label(8, y + 1, networks.names[i], i == selected ? mint : ink);
+    }
+    label(6, 98, "[M] Вручную  [R] Повторить", muted);
+    bar(117, networks.count ? "[A/D]   [Enter] Выбор" : "", "[Tab] Назад");
+}
+
 void drawEditor() {
+    if (editor == Networks) return drawNetworks();
     const char* titles[] = {"", "Оклад в USD", "Бонус, %", "Имя сети Wi-Fi", "Пароль Wi-Fi",
                             "Сбросить оклад и бонус?", "Забыть сеть Wi-Fi?"};
     bar(0, titles[editor], editor == Bonus ? period(data.history.last) : "");
@@ -172,7 +216,7 @@ void drawEditor() {
                                "Сеть 2,4 ГГц, до 32 символов", "8-63 символа или пустое поле"};
         label(6, 67, hints[editor], muted);
     }
-    label(6, 93, error, gold);
+    label(6, 93, editor == Password && error.isEmpty() ? pendingSsid : error, gold);
     const char* actions[] = {"", "Сохранить", "Сохранить", "Далее", "Подключить", "Сбросить", "Забыть"};
     bar(117, String("[Enter] ") + actions[editor], "[Tab] Отмена");
 }
@@ -217,13 +261,17 @@ void refresh(bool startup = false) {
         if (!savedSsid.isEmpty()) {
             busy = startSync(network);
             if (!busy) status = "Нет памяти";
-        } else if (!startup) edit(Ssid);
+        } else if (!startup) status = "Wi-Fi по [W]";
     }
+    showingResult = !busy && !startup;
+    syncTick = resultSince = millis();
     mbedtls_platform_zeroize(&network, sizeof(network));
 }
 
 void finishSync(const SyncResult& result) {
     busy = false;
+    showingResult = true;
+    resultSince = millis();
     if (result.status == 200) {
         data = result;
         status = prefs.putBytes("rates", &data, sizeof(data)) == sizeof(data) ?
@@ -285,6 +333,25 @@ void save() {
 }
 
 void handleKey(char key) {
+    if (editor == Networks) {
+        if (key == '\t') edit(Closed);
+        else if (!scanning) {
+            int n = networks.count;
+            switch (tolower(key)) {
+                case 'r': openNetworks(); break;
+                case 'm': edit(Ssid); input = ""; break;
+                case 'a': case ',': if (n) selected = (selected + n - 1) % n; break;
+                case 'd': case '/': if (n) selected = (selected + 1) % n; break;
+                case '\r':
+                    if (n) {
+                        pendingSsid = networks.names[selected];
+                        edit(Password);
+                    }
+                    break;
+            }
+        }
+        return;
+    }
     if (editor != Closed) {
         error = "";
         if (key == '\t') edit(Closed);
@@ -321,8 +388,8 @@ void handleKey(char key) {
         case 'b': page = Current; edit(Bonus); break;
         case 'z': if (page == Settings) edit(Reset); break;
         case 'x': if (page == Settings && !busy) edit(Forget); break;
-        case 'w': page = Settings; if (!busy) edit(Ssid); break;
-        case 'r': page = Settings; refresh(); break;
+        case 'w': page = Settings; if (!busy) openNetworks(); break;
+        case 'r': if (!scanning) refresh(); break;
         case 'g':
             if (page == Graph) series = Series((series + 1) % 4);
             page = Graph;
@@ -387,7 +454,7 @@ void setup() {
     } else {
         data.date = snapshotDate;
         parseRates(initialRates, monthKey(2026, 12), data.history);
-        status = "Встроенные";
+        status = "Из прошивки";
     }
     if (ready) refresh(true);
     draw();
@@ -396,10 +463,23 @@ void setup() {
 void loop() {
     M5Cardputer.update();
     keyboard();
+    if (scanning && pollScan(networks)) {
+        scanning = false;
+        if (editor == Networks) draw();
+    }
     SyncResult result;
     if (busy && editor != Bonus && pollSync(result)) {
         finishSync(result);
         draw();
+    }
+    uint32_t now = millis();
+    if (busy && now - syncTick >= 350) {
+        syncTick = now;
+        if (editor == Closed) draw();
+    }
+    if (showingResult && now - resultSince >= 3500) {
+        showingResult = false;
+        if (editor == Closed && page != Settings) draw();
     }
     if (!dimmed && millis() - lastInput > 60000) {
         M5Cardputer.Display.setBrightness(28);
