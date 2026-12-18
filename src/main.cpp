@@ -107,7 +107,8 @@ String payDate(int month, int target) {
 
 String syncLabel(const String& fallback) {
     if (busy) {
-        static const char* frames[] = {"Загрузка.", "Загрузка..", "Загрузка..."};
+        // Reserve three cells in the fixed-width font for the right-aligned dots.
+        static const char* frames[] = {"Загрузка.  ", "Загрузка.. ", "Загрузка..."};
         return frames[(syncTick / 350) % 3];
     }
     return showingResult ? status : fallback;
@@ -153,7 +154,7 @@ void drawGraph() {
         label(x - 6, 99, two((data.history.last - 11 + i) % 12 + 1), i == point ? gold : muted);
         prior = y;
     }
-    bar(117, "[A/D] Месяц  [G] График", "[4] Меню");
+    bar(117, "[←/→] Месяц  [G] График", "[4] Меню");
 }
 
 void drawSettings() {
@@ -173,7 +174,7 @@ void openNetworks() {
     if (scanning) return;
     selected = networks.count = 0;
     scanning = beginScan();
-    networks.failed = !scanning;
+    networks.error = scanning ? 0 : ESP_ERR_NO_MEM;
 }
 
 void drawNetworks() {
@@ -185,7 +186,11 @@ void drawNetworks() {
     }
     bar(0, "Wi-Fi", networks.count ? String(selected + 1) + "/" + String(networks.count) : "");
     if (!networks.count) {
-        label(6, 44, networks.failed ? "Ошибка поиска" : "Сети не найдены", gold);
+        label(6, 36, networks.error ? "Ошибка поиска " + String(networks.error) :
+              networks.records ? "Сети без имени" : "Сети не найдены", gold);
+        if (!networks.error) {
+            label(6, 58, "Каналы " + String(networks.channels) + "   Записи " + String(networks.records), muted);
+        }
     }
     int first = selected / 4 * 4;
     for (int i = first; i < first + 4 && i < networks.count; ++i) {
@@ -194,7 +199,7 @@ void drawNetworks() {
         label(8, y + 1, networks.names[i], i == selected ? mint : ink);
     }
     label(6, 98, "[M] Вручную  [R] Повторить", muted);
-    bar(117, networks.count ? "[A/D]   [Enter] Выбор" : "", "[Tab] Назад");
+    bar(117, networks.count ? "[↑/↓] [Enter] Выбор" : "", "[Tab] Назад");
 }
 
 void drawEditor() {
@@ -340,8 +345,9 @@ void handleKey(char key) {
             switch (tolower(key)) {
                 case 'r': openNetworks(); break;
                 case 'm': edit(Ssid); input = ""; break;
-                case 'a': case ',': if (n) selected = (selected + n - 1) % n; break;
-                case 'd': case '/': if (n) selected = (selected + 1) % n; break;
+                // Cardputer reports the arrow keys as ; . , / even with Fn.
+                case ';': case ',': case 'a': if (n) selected = (selected + n - 1) % n; break;
+                case '.': case '/': case 'd': if (n) selected = (selected + 1) % n; break;
                 case '\r':
                     if (n) {
                         pendingSsid = networks.names[selected];

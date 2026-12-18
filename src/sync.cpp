@@ -15,13 +15,12 @@ int fetch(SyncResult& result) {
     WiFi.persistent(false);
     if (!WiFi.mode(WIFI_STA)) return NoWifi;
     WiFi.setAutoReconnect(false);
+    WiFi.setSleep(false);
     WiFi.begin(credentials.ssid, credentials.password);
     for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; ++i) delay(200);
     if (WiFi.status() != WL_CONNECTED) return NoWifi;
 
     configTime(3 * 3600, 0, "pool.ntp.org", "time.google.com");
-    tm now{};
-    if (!getLocalTime(&now, 10000) || now.tm_year < 124) return NoClock;
 
     WiFiClientSecure client;
     client.setCACert(root);
@@ -32,12 +31,20 @@ int fetch(SyncResult& result) {
     if (!http.begin(client, endpoint)) return BadData;
     // The rates API rejects requests without a whitelisted Origin.
     http.addHeader("Origin", "https://expect-salary.web.app");
+    const char* headers[] = {"Date"};
+    http.collectHeaders(headers, 1);
     int code = http.GET();
     if (code != HTTP_CODE_OK) return code;
     // Express sends Content-Length for this small JSON response.
     int size = http.getSize();
     if (size <= 0 || size > 4096) return BadData;
     String body = http.getString();
+    // NTP runs alongside HTTPS. The verified rates response can also supply the date
+    // on networks that block UDP/123. Never accept a history without a known month.
+    tm now{};
+    if ((!getLocalTime(&now, 100) || now.tm_year < 124) &&
+        !salary::parseServerDate(http.header("Date").c_str(), now) &&
+        (!getLocalTime(&now, 5000) || now.tm_year < 124)) return NoClock;
     int year = 1900 + now.tm_year, month = now.tm_mon + 1;
     if (body.length() != size ||
         !salary::parseRates(body.c_str(), salary::monthKey(year, month), result.history)) {
@@ -50,7 +57,9 @@ int fetch(SyncResult& result) {
 void worker(void*) {
     SyncResult result;
     result.status = fetch(result);
-    WiFi.disconnect(true);
+    // Always release the driver for the next scan, even if disconnect fails.
+    WiFi.disconnect();
+    WiFi.mode(WIFI_OFF);
     mbedtls_platform_zeroize(&credentials, sizeof(credentials));
     xQueueSend(results, &result, portMAX_DELAY);
     vTaskDelete(nullptr);

@@ -1,18 +1,22 @@
 #pragma once
-#include <Arduino.h>
+#include <cstring>
 
 struct WifiList {
     static constexpr int capacity = 32;
-    String names[capacity];
+    // A Wi-Fi SSID is at most 32 bytes. Repeated scans can copy all slots safely.
+    char names[capacity][33] = {};
     int count = 0;
-    bool failed = false;
+    int error = 0;
+    int channels = 0;
+    int records = 0;
 
-    void add(const String& name) {
-        if (name.isEmpty() || name.length() > 32 || count == capacity) return;
+    void add(const char* name) {
+        size_t length = strnlen(name, sizeof(names[0]));
+        if (!length || length > 32 || count == capacity) return;
         for (int i = 0; i < count; ++i) {
-            if (names[i] == name) return;
+            if (!std::strcmp(names[i], name)) return;
         }
-        names[count++] = name;
+        std::memcpy(names[count++], name, length + 1);
     }
 };
 

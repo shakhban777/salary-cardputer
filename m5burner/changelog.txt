@@ -1,0 +1,1 @@
+Use the up and down arrows to select a Wi-Fi network. The chart now shows the left and right arrows for switching months. Both screens support arrow keys without Fn and still accept A and D.

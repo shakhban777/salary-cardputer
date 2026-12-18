@@ -4,6 +4,19 @@
 #include <cstring>
 
 namespace salary {
+// HTTP Date is GMT. Normalize the calendar in the fixed-offset zone used by Salary.
+bool parseServerDate(const char* header, std::tm& local) {
+    std::tm date{};
+    const char* end = strptime(header, "%a, %d %b %Y %H:%M:%S GMT", &date);
+    if (!end || *end || date.tm_year < 124 || date.tm_year >= 200) return false;
+    int day = date.tm_mday;
+    if (std::mktime(&date) == -1 || date.tm_mday != day) return false;
+    date.tm_hour += 3;
+    if (std::mktime(&date) == -1) return false;
+    local = date;
+    return true;
+}
+
 bool parseRates(const char* json, int last, History& out) {
     JsonDocument document;
     if (deserializeJson(document, json) || !document.is<JsonArray>() || document.size() != count) {

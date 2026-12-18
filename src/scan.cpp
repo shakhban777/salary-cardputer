@@ -1,21 +1,113 @@
 #include "scan.h"
-#include <WiFi.h>
+#include <Arduino.h>
+#include <esp_event.h>
+#include <esp_netif.h>
+#include <esp_wifi.h>
+#include <atomic>
+#include <memory>
+
+namespace {
+WifiList pending;
+std::atomic<bool> ready{false};
+
+// The worker waits for the driver directly, independent of Arduino's scan events.
+esp_err_t scanChannel(uint8_t channel) {
+    wifi_scan_config_t config{};
+    config.show_hidden = true;
+    config.channel = channel;
+    if (channel) {
+        config.scan_type = WIFI_SCAN_TYPE_PASSIVE;
+        config.scan_time.passive = 250;
+    } else {
+        config.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+        config.scan_time.active.min = 100;
+        config.scan_time.active.max = 300;
+    }
+    esp_err_t err = esp_wifi_scan_start(&config, true);
+    if (err != ESP_OK) return err;
+
+    if (channel) ++pending.channels;
+    uint16_t count = 0;
+    err = esp_wifi_scan_get_ap_num(&count);
+    if (err != ESP_OK || !count) return err;
+
+    // Keep up to 256 candidates for the 32 unique names shown on screen.
+    if (count > 256) count = 256;
+    std::unique_ptr<wifi_ap_record_t[]> records(new (std::nothrow) wifi_ap_record_t[count]);
+    if (!records) return ESP_ERR_NO_MEM;
+    err = esp_wifi_scan_get_ap_records(&count, records.get());
+    if (err != ESP_OK) return err;
+    pending.records += count;
+    for (int i = 0; i < count && pending.count < WifiList::capacity; ++i) {
+        records[i].ssid[32] = 0;
+        pending.add(reinterpret_cast<const char*>(records[i].ssid));
+    }
+    return ESP_OK;
+}
+
+esp_err_t search() {
+    esp_err_t err = scanChannel(0);
+    if (err != ESP_OK || pending.count) return err;
+
+    // Read each channel separately when the all-channel result was empty.
+    wifi_country_t country{};
+    err = esp_wifi_get_country(&country);
+    if (err != ESP_OK) return err;
+    for (int ch = country.schan; ch < country.schan + country.nchan; ++ch) {
+        err = scanChannel(ch);
+        if (err != ESP_OK || pending.count == WifiList::capacity) break;
+    }
+    return err;
+}
+
+void stationStarted(void* task, esp_event_base_t, int32_t, void*) {
+    xTaskNotifyGive(static_cast<TaskHandle_t>(task));
+}
+
+esp_err_t scan() {
+    esp_err_t err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
+
+    // Like Launcher, disable NVS before driver initialization. Choosing RAM
+    // storage after WiFi.mode() is too late to prevent loading shared settings.
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    init.nvs_enable = false;
+    err = esp_wifi_init(&init);
+    if (err != ESP_OK) return err;
+
+    esp_event_handler_instance_t handler = nullptr;
+    err = esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_STA_START, stationStarted,
+                                              xTaskGetCurrentTaskHandle(), &handler);
+    if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err == ESP_OK) err = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (err == ESP_OK) err = esp_wifi_start();
+    if (err == ESP_OK) {
+        err = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(3000)) ? search() : ESP_ERR_WIFI_TIMEOUT;
+        if (err != ESP_OK) esp_wifi_clear_ap_list();
+        esp_wifi_stop();
+    }
+    if (handler) esp_event_handler_instance_unregister(WIFI_EVENT, WIFI_EVENT_STA_START, handler);
+    esp_wifi_deinit();
+    return err;
+}
+
+void scanWorker(void*) {
+    pending.count = pending.channels = pending.records = 0;
+    pending.error = scan();
+    ready = true;
+    vTaskDelete(nullptr);
+}
+}
 
 bool beginScan() {
-    WiFi.persistent(false);
-    if (WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING) return true;
-    WiFi.mode(WIFI_OFF);
-    return false;
+    return xTaskCreate(scanWorker, "scan", 6144, nullptr, 1, nullptr) == pdPASS;
 }
 
 bool pollScan(WifiList& list) {
-    int count = WiFi.scanComplete();
-    if (count == WIFI_SCAN_RUNNING) return false;
-    list.failed = count < 0;
-    for (int i = 0; i < count && i < 256 && list.count < WifiList::capacity; ++i) {
-        list.add(WiFi.SSID(i));
-    }
-    WiFi.scanDelete();
-    WiFi.mode(WIFI_OFF);
+    if (!ready.exchange(false)) return false;
+    list = pending;
     return true;
 }
