@@ -10,7 +10,7 @@ if any(target.startswith("upload") or target == "erase" for target in COMMAND_LI
     Exit("Use Launcher WebUI or Install.command. Direct upload would replace Launcher.")
 
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 DIST = Path(env.subst("$PROJECT_DIR")) / "dist"
 BURNER = DIST / "M5Burner"
 # Keep existing download paths in sync without creating extra copies on a fresh checkout.

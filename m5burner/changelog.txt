@@ -1,1 +1,1 @@
-Use the up and down arrows to select a Wi-Fi network. The chart now shows the left and right arrows for switching months. Both screens support arrow keys without Fn and still accept A and D.
+Fixed an issue where Wi-Fi scans returned an empty list after connecting to a network. You can now scan again with W or retry with R after connecting or forgetting a network, without resetting the device.

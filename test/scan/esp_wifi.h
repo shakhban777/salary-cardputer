@@ -16,6 +16,7 @@ struct wifi_scan_config_t {
     } scan_time;
 };
 int esp_wifi_scan_start(const wifi_scan_config_t*, bool block);
+int esp_wifi_scan_stop();
 int esp_wifi_scan_get_ap_num(uint16_t* count);
 int esp_wifi_scan_get_ap_records(uint16_t* count, wifi_ap_record_t* records);
 int esp_wifi_clear_ap_list();

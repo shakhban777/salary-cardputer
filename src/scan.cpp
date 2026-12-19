@@ -1,5 +1,6 @@
 #include "scan.h"
 #include <Arduino.h>
+#include <WiFi.h>
 #include <esp_event.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
@@ -10,8 +11,27 @@ namespace {
 WifiList pending;
 std::atomic<bool> ready{false};
 
-// The worker waits for the driver directly, independent of Arduino's scan events.
-esp_err_t scanChannel(uint8_t channel) {
+void addRecord(wifi_ap_record_t& record) {
+    record.ssid[32] = 0;
+    pending.add(reinterpret_cast<const char*>(record.ssid));
+}
+
+esp_err_t readArduinoScan() {
+    if (!WiFi.waitStatusBits(WIFI_SCAN_DONE_BIT, 10000)) {
+        esp_wifi_scan_stop();
+        return ESP_ERR_WIFI_TIMEOUT;
+    }
+    int count = WiFi.scanComplete();
+    if (count > 0) pending.records += count;
+    for (int i = 0; i < count && i < 256 && pending.count < WifiList::capacity; ++i) {
+        auto* record = static_cast<wifi_ap_record_t*>(WiFi.getScanInfoByIndex(i));
+        if (record) addRecord(*record);
+    }
+    WiFi.scanDelete();
+    return count < 0 ? ESP_FAIL : ESP_OK;
+}
+
+esp_err_t scanChannel(uint8_t channel, bool arduinoEvents) {
     wifi_scan_config_t config{};
     config.show_hidden = true;
     config.channel = channel;
@@ -23,10 +43,15 @@ esp_err_t scanChannel(uint8_t channel) {
         config.scan_time.active.min = 100;
         config.scan_time.active.max = 300;
     }
-    esp_err_t err = esp_wifi_scan_start(&config, true);
+    // Arduino consumes the driver's AP list on SCAN_DONE. Request that event
+    // explicitly when its handler is installed, and read the list only once.
+    if (arduinoEvents) WiFi.scanDelete();
+    esp_err_t err = esp_wifi_scan_start(&config, !arduinoEvents);
     if (err != ESP_OK) return err;
 
     if (channel) ++pending.channels;
+    if (arduinoEvents) return readArduinoScan();
+
     uint16_t count = 0;
     err = esp_wifi_scan_get_ap_num(&count);
     if (err != ESP_OK || !count) return err;
@@ -39,14 +64,16 @@ esp_err_t scanChannel(uint8_t channel) {
     if (err != ESP_OK) return err;
     pending.records += count;
     for (int i = 0; i < count && pending.count < WifiList::capacity; ++i) {
-        records[i].ssid[32] = 0;
-        pending.add(reinterpret_cast<const char*>(records[i].ssid));
+        addRecord(records[i]);
     }
     return ESP_OK;
 }
 
 esp_err_t search() {
-    esp_err_t err = scanChannel(0);
+    // WiFi.mode() during sync installs persistent Arduino event handlers.
+    // Before the first sync there is no event group and this returns immediately.
+    const bool arduinoEvents = WiFi.waitStatusBits(STA_STARTED_BIT, 3000);
+    esp_err_t err = scanChannel(0, arduinoEvents);
     if (err != ESP_OK || pending.count) return err;
 
     // Read each channel separately when the all-channel result was empty.
@@ -54,7 +81,7 @@ esp_err_t search() {
     err = esp_wifi_get_country(&country);
     if (err != ESP_OK) return err;
     for (int ch = country.schan; ch < country.schan + country.nchan; ++ch) {
-        err = scanChannel(ch);
+        err = scanChannel(ch, arduinoEvents);
         if (err != ESP_OK || pending.count == WifiList::capacity) break;
     }
     return err;
