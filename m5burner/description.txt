@@ -1,4 +1,4 @@
-Salary for M5Stack Cardputer ADV
+Salary for M5Stack Cardputer and Cardputer ADV
 
 Enter your monthly salary in USD to estimate take-home pay in rubles, split into an advance and a final payment. Preview next month’s pay and compare 12 months of USD/RUB rates, gross pay, take-home pay and Russian income tax. The interface is in Russian.
 

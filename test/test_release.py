@@ -16,10 +16,12 @@ class ReleaseTest(unittest.TestCase):
             if folder.is_dir():
                 self.assertEqual((folder / "Salary.bin").read_bytes(), app)
                 self.assertEqual((folder / "Salary.sha256").read_bytes(), checksum)
-        with ZipFile(dist / "Salary-Cardputer-ADV.zip") as archive:
+        with ZipFile(dist / "Salary-Cardputer.zip") as archive:
             self.assertEqual(archive.read("Salary.bin"), app)
             self.assertEqual(archive.read("Salary.sha256"), checksum)
-            self.assertIn("Launcher", archive.read("README.txt").decode())
+            instructions = archive.read("README.txt").decode()
+            self.assertIn("Launcher", instructions)
+            self.assertIn("Cardputer и Cardputer ADV", instructions)
         full = dist / "M5Burner" / "Salary-ADV-FULL.bin"
         image = full.read_bytes()
         self.assertEqual(image[0], 0xe9)

@@ -44,7 +44,12 @@ class InstallerTest(unittest.TestCase):
     @patch("builtins.print")
     def test_new_slot(self, _):
         app = usb.read_app()
-        port = Launcher(length=usb.align(len(app)))
+        for device in ("M5Stack Cardputer", "M5Stack Cardputer ADV"):
+            with self.subTest(device=device):
+                self.check_new_slot(device, app)
+
+    def check_new_slot(self, device, app):
+        port = Launcher(device=device, length=usb.align(len(app)))
         usb.install(port, app)
         self.assertEqual(port.commands, [
             b"version\n", b"whoami\n", b"partitions\n",
@@ -54,7 +59,8 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse(port.replies)
 
     def test_incompatible_device_or_no_aligned_space(self):
-        for port in [Launcher(version="2.9.0"), Launcher(device="M5Stack Cardputer"),
+        for port in [Launcher(version="2.9.0"), Launcher(device="M5Stack CoreS3"),
+                     Launcher(device="M5Stack Cardputer ADV Plus"),
                      Launcher(offset=0x171000), Launcher(length=0x170000)]:
             with self.assertRaises(ValueError):
                 usb.install(port, bytes(0x170001))

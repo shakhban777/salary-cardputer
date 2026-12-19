@@ -2,7 +2,7 @@ Salary — M5Burner release files
 
 Name — Salary
 Suggested version — {version}
-Device — Cardputer-Adv (ESP32-S3, 8 MB)
+Device — Cardputer or Cardputer-Adv (ESP32-S3, 8 MB)
 Interface language — Russian
 Listing text — description.txt
 Cover — cover.png

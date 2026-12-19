@@ -10,7 +10,7 @@ if any(target.startswith("upload") or target == "erase" for target in COMMAND_LI
     Exit("Use Launcher WebUI or Install.command. Direct upload would replace Launcher.")
 
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 DIST = Path(env.subst("$PROJECT_DIR")) / "dist"
 BURNER = DIST / "M5Burner"
 # Keep existing download paths in sync without creating extra copies on a fresh checkout.
@@ -62,15 +62,18 @@ def package_app(source, target, env):
         binary = folder / "Salary.bin"
         binary.write_bytes(data)
         write_checksum(binary, data)
-    with ZipFile(DIST / "Salary-Cardputer-ADV.zip", "w", ZIP_DEFLATED) as archive:
+    with ZipFile(DIST / "Salary-Cardputer.zip", "w", ZIP_DEFLATED) as archive:
         archive.writestr("README.txt", readme("launcher"))
         for name in ("Salary.bin", "Salary.sha256"):
             archive.write(DIST / name, name)
         archive.write(DIST.parent / "NOTICES.txt", "NOTICES.txt")
+    legacy = DIST / "Salary-Cardputer-ADV.zip"
+    if legacy.exists():
+        legacy.write_bytes((DIST / "Salary-Cardputer.zip").read_bytes())
 
 
 outputs = [d / name for d in APP_DIRS for name in ("Salary.bin", "Salary.sha256")]
-outputs.append(DIST / "Salary-Cardputer-ADV.zip")
+outputs.append(DIST / "Salary-Cardputer.zip")
 outputs.extend(BURNER / name for name in
                ("Salary-ADV-FULL.bin", "Salary-ADV-FULL.sha256", "README.txt", *ASSETS))
 package = env.Command(

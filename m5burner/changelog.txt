@@ -1,1 +1,1 @@
-Fixed an issue where Wi-Fi scans returned an empty list after connecting to a network. You can now scan again with W or retry with R after connecting or forgetting a network, without resetting the device.
+One Salary app supports both Cardputer and Cardputer ADV with automatic keyboard driver selection.

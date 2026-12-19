@@ -49,7 +49,7 @@ def check_launcher(port, size):
     port.write(b"version\n")
     expect(port, r"Launcher v?3\.1\.0")
     port.write(b"whoami\n")
-    expect(port, "M5Stack Cardputer ADV")
+    expect(port, r"M5Stack Cardputer(?: ADV)?")
     port.write(b"partitions\n")
     expect(port, "== Partition table ==")
     for line in responses(port):
@@ -90,8 +90,8 @@ def main():
         print("Порты ESP32-S3", ports)
         return
     if len(ports) != 1:
-        raise ValueError("Подключи один Cardputer ADV и открой главное меню Launcher.")
-    print(f"Открой главное меню Launcher 3.1.0 на Cardputer ADV ({ports[0]}).")
+        raise ValueError("Подключи один Cardputer или Cardputer ADV и открой главное меню Launcher.")
+    print(f"Открой главное меню Launcher 3.1.0 на Cardputer или Cardputer ADV ({ports[0]}).")
     if input("Установить Salary в новый слот и перезапустить? YES для установки > ") != "YES":
         return
     with serial.Serial(ports[0], 115200, timeout=0.5, write_timeout=5) as port:
